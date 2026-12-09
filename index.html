@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="mn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Дугуйн сери бүртгэл</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}
+body{font-family:Arial,sans-serif;background:#eef2f7;margin:0;padding:16px;color:#172033}
+main{max-width:780px;margin:auto}
+h1{color:#174b7a;font-size:24px}
+.card{background:#fff;padding:17px;border-radius:12px;margin:13px 0;box-shadow:0 2px 8px #0001}
+input,select,button{width:100%;padding:12px;margin:6px 0;border:1px solid #ccd3dd;border-radius:8px;font-size:16px}
+button{background:#1769aa;color:white;border:0;font-weight:bold}
+button.secondary{background:#64748b}
+.part{border:1px solid #dce3eb;padding:12px;margin:10px 0;border-radius:8px}
+.wheel{padding:9px;background:#f5f8fc;margin:5px 0;border-radius:6px;overflow-wrap:anywhere}
+.hidden{display:none}
+small{color:#667085}
+</style>
+</head>
+<body>
+<main>
+<h1>🚛 Дугуйн сери бүртгэл</h1>
+
+<section class="card" id="loginBox">
+<h3>Нэвтрэх</h3>
+<input id="email" type="email" placeholder="Имэйл хаяг">
+<input id="password" type="password" placeholder="Нууц үг">
+<button id="loginBtn">Нэвтрэх</button>
+<button class="secondary" id="signupBtn">Шинэ хэрэглэгч бүртгүүлэх</button>
+<p id="message"></p >
+</section>
+
+<section id="app" class="hidden">
+<div class="card">
+<div id="who"></div>
+<button class="secondary" id="logoutBtn">Гарах</button>
+</div>
+
+<div class="card">
+<h3>Машин бүртгэх</h3>
+<input id="vehicleName" placeholder="Машины нэр">
+<input id="plate" placeholder="Улсын дугаар">
+<button id="addVehicleBtn">Машин нэмэх</button>
+</div>
+
+<div class="card">
+<h3>Машин сонгох</h3>
+<select id="vehicleSelect"><option value="">Машинаа сонгоно уу</option></select>
+</div>
+
+<div class="card">
+<h3>Дугуйн сери бүртгэх</h3>
+<select id="part">
+<option value="head">Толгой машин</option>
+<option value="trailer1">1-р чиргүүл</option>
+<option value="dolly">Dolly</option>
+<option value="trailer2">2-р чиргүүл</option>
+</select>
+<select id="side">
+<option value="left">Зүүн тал</option>
+<option value="right">Баруун тал</option>
+</select>
+<input id="position" type="number" min="1" placeholder="Дугуйн байрлалын дугаар">
+<input id="serial" placeholder="Дугуйн сери дугаар">
+<button id="addWheelBtn">Сери хадгалах</button>
+<p id="wheelMessage"></p >
+</div>
+
+<div class="card">
+<h3>Бүртгэгдсэн дугуйнууд</h3>
+<div id="wheelList">Машинаа сонгоно уу.</div>
+</div>
+</section>
+</main>
+
+<script>
+/* Supabase-ийн Project URL болон Publishable key-гээ энд оруулна.
+   service_role / secret key-г энд хэзээ ч бүү оруул. */
+const SUPABASE_URL = "ЭНД_PROJECT_URL";
+const SUPABASE_KEY = "ЭНД_PUBLISHABLE_KEY";
+
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+let currentUser = null;
+const partNames = {
+  head: "Толгой машин",
+  trailer1: "1-р чиргүүл",
+  dolly: "Dolly",
+  trailer2: "2-р чиргүүл"
+};
+
+const $ = id => document.getElementById(id);
+function showMessage(id, text) { $(id).textContent = text; }
+
+async function login() {
+  const email = $("email").value.trim();
+  const password = $("password").value;
+  const { data, error } = await db.auth.signInWithPassword({ email, password });
+  if (error) return showMessage("message", "Нэвтрэх алдаа: " + error.message);
+  await startApp(data.user);
+}
+
+async function signup() {
+  const email = $("email").value.trim();
+  const password = $("password").value;
+  if (!email || password.length < 6) {
+    return showMessage("message", "Имэйл болон 6-аас дээш тэмдэгттэй нууц үг оруулна уу.");
+  }
+  const { error } = await db.auth.signUp({ email, password });
+  showMessage("message", error ? error.message :
+    "Бүртгэл үүсгэх хүсэлт илгээгдлээ. Имэйл баталгаажуулах шаардлагатай бол баталгаажуулна уу.");
+}
+
+async function startApp(user) {
+  currentUser = user;
+  $("loginBox").classList.add("hidden");
+  $("app").classList.remove("hidden");
+  showMessage("who", "Нэвтэрсэн: " + user.email);
+  await loadVehicles();
+}
+
+async function logout() {
+  await db.auth.signOut();
+  location.reload();
+}
+
+async function loadVehicles() {
+  const { data, error } = await db.from("vehicles")
+    .select("*").order("created_at", { ascending: false });
+  if (error) return alert("Машины жагсаалт: " + error.message);
+
+  const select = $("vehicleSelect");
+  select.innerHTML = '<option value="">Машинаа сонгоно уу</option>';
+  (data || []).forEach(v => {
+    const option = document.createElement("option");
+    option.value = v.id;
+    option.textContent = v.vehicle_name + " - " + (v.plate_number || "Дугааргүй");
+    select.appendChild(option);
+  });
+}
+
+async function addVehicle() {
+  const vehicle_name = $("vehicleName").value.trim();
+  const plate_number = $("plate").value.trim();
+  if (!vehicle_name) return alert("Машины нэрээ оруулна уу.");
+
+  const { data, error } = await db.from("vehicles").insert({
+    owner_id: currentUser.id,
+    vehicle_name,
+    plate_number
+  }).select().single();
+
+  if (error) return alert("Машин нэмэх алдаа: " + error.message);
+
+  const types = ["head", "trailer1", "dolly", "trailer2"];
+  const { error: partError } = await db.from("vehicle_parts").insert(
+    types.map(part_type => ({ vehicle_id: data.id, part_type }))
+  );
+  if (partError) return alert("Машины хэсэг үүсгэх алдаа: " + partError.message);
+
+  $("vehicleName").value = "";
+  $("plate").value = "";
+  await loadVehicles();
+  $("vehicleSelect").value = data.id;
+  await loadWheels();
+  alert("Машин амжилттай бүртгэгдлээ.");
+}
+
+async function addWheel() {
+  const vehicleId = $("vehicleSelect").value;
+  const type = $("part").value;
+  const side = $("side").value;
+  const position_number = Number($("position").value);
+  const serial_number = $("serial").value.trim();
+
+  if (!vehicleId) return alert("Эхлээд машинаа сонгоно уу.");
+  if (!Number.isInteger(position_number) || position_number < 1 || !serial_number) {
+    return alert("Дугуйн байрлал болон сери дугаараа зөв оруулна уу.");
+  }
+
+  const { data: partData, error: partError } = await db.from("vehicle_parts")
+    .select("id").eq("vehicle_id", vehicleId).eq("part_type", type).single();
+  if (partError || !partData) return alert("Машины хэсэг олдсонгүй: " + (partError?.message || ""));
+
+  const { error } = await db.from("wheels").insert({
+    part_id: partData.id, side, position_number, serial_number
+  });
+  if (error) return alert("Сери хадгалах алдаа: " + error.message);
+
+  $("position").value = "";
+  $("serial").value = "";
+  showMessage("wheelMessage", "Сери амжилттай хадгалагдлаа.");
+  await loadWheels();
+}
+
+async function loadWheels() {
+  const vehicleId = $("vehicleSelect").value;
+  const list = $("wheelList");
+  list.innerHTML = "";
+  if (!vehicleId) { list.textContent = "Машинаа сонгоно уу."; return; }
+
+  const { data: parts, error } = await db.from("vehicle_parts")
+    .select("id,part_type").eq("vehicle_id", vehicleId);
+  if (error) { list.textContent = error.message; return; }
+
+  for (const part of (parts || [])) {
+    const section = document.createElement("div");
+    section.className = "part";
+    const heading = document.createElement("h3");
+    heading.textContent = partNames[part.part_type] || part.part_type;
+    section.appendChild(heading);
+
+    const { data: wheels, error: wheelError } = await db.from("wheels")
+      .select("*").eq("part_id", part.id).order("position_number");
+
+    if (wheelError) {
+      const errorText = document.createElement("p");
+      errorText.textContent = wheelError.message;
+      section.appendChild(errorText);
+    } else if (!wheels || wheels.length === 0) {
+      const empty = document.createElement("small");
+      empty.textContent = "Одоогоор дугуй бүртгээгүй.";
+      section.appendChild(empty);
+    } else {
+      wheels.forEach(w => {
+        const row = document.createElement("div");
+        row.className = "wheel";
+        row.textContent =
+          (w.side === "left" ? "Зүүн" : "Баруун") +
+          " тал · " + w.position_number + "-р байрлал · Сери: " + w.serial_number;
+        section.appendChild(row);
+      });
+    }
+    list.appendChild(section);
+  }
+}
+
+$("loginBtn").addEventListener("click", login);
+$("signupBtn").addEventListener("click", signup);
+$("logoutBtn").addEventListener("click", logout);
+$("addVehicleBtn").addEventListener("click", addVehicle);
+$("addWheelBtn").addEventListener("click", addWheel);
+$("vehicleSelect").addEventListener("change", loadWheels);
+
+(async function restoreSession() {
+  const { data, error } = await db.auth.getSession();
+  if (!error && data.session) await startApp(data.session.user);
+})();
+</script>
+</body>
+</html>
